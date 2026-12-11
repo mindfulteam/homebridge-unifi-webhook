@@ -174,7 +174,7 @@ describe('UniFiWebhookPlatform', () => {
     const options = vi.mocked(server.start).mock.calls[0]![0];
     expect(options.port).toBe(12345);
     expect(options.host).toBe('0.0.0.0');
-    expect(options.allowedAddresses).toEqual([]);
+    expect(options.allowedAddresses).toBeUndefined();
     const accessory = api.registerPlatformAccessories.mock.calls[0]![2][0] as FakePlatformAccessory;
     const token = (accessory.context as { token: string }).token;
     expect(options.routes.get(token)).toBeDefined();

@@ -85,12 +85,12 @@
         "title": "Allow Self-Signed Certificates",
         "type": "boolean",
         "default": true,
-        "description": "UniFi consoles serve a self-signed certificate on the LAN. The plugin remembers that certificate on the first successful press and refuses any other one afterwards, so the API key is never sent to an impostor. Disable only if your console presents a publicly trusted certificate."
+        "description": "UniFi consoles serve a self-signed certificate on the LAN. The plugin remembers that certificate after a button's first successful press and refuses any other one from then on, so the API key is not sent to an impostor. To close the first-press window too, add the fingerprint under Trusted Certificate Fingerprints. Disable only if your console presents a publicly trusted certificate."
       },
       "trustedFingerprints": {
         "title": "Trusted Certificate Fingerprints (advanced)",
         "type": "array",
-        "description": "SHA-256 fingerprints of your console's certificate. Optional: when set, only these certificates are accepted — use it to pin the certificate before the first press, or to accept a renewed certificate after the plugin refuses a changed one. The fingerprint is printed in the Homebridge log, and shown in your browser's certificate details.",
+        "description": "SHA-256 fingerprints of your console's certificate. Optional, and only used while Allow Self-Signed Certificates is on: when set, a self-signed certificate is accepted only if it is listed here (a publicly trusted certificate matching the URL's host is always accepted). Use it to pin the certificate before the first press, or to accept a renewed certificate after the plugin refuses a changed one. The fingerprint is printed in the Homebridge log, and shown in your browser's certificate details.",
         "items": {
           "title": "SHA-256 Fingerprint",
           "type": "string"

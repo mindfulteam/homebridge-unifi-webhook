@@ -141,7 +141,7 @@ export class ButtonAccessory {
         apiKey: this.button.apiKey,
         timeoutMs: config.timeoutMs,
         allowSelfSigned: config.allowSelfSigned,
-        trustedFingerprints: config.trustedFingerprints.length > 0 ? config.trustedFingerprints : this.pinnedFingerprints(url),
+        trustedFingerprints: config.trustedFingerprints ?? this.pinnedFingerprints(url),
         signal: this.platform.shutdownSignal,
       });
 
@@ -171,9 +171,9 @@ export class ButtonAccessory {
     }
   }
 
-  private pinnedFingerprints(url: URL): string[] {
+  private pinnedFingerprints(url: URL): string[] | undefined {
     const pin = this.accessory.context.certificatePin;
-    return pin !== undefined && pin.origin === url.origin ? [pin.fingerprint256] : [];
+    return pin !== undefined && pin.origin === url.origin ? [pin.fingerprint256] : undefined;
   }
 
   private pinCertificate(url: URL, fingerprint256: string): void {

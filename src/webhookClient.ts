@@ -18,11 +18,11 @@ export interface WebhookRequestSpec {
   /**
    * UniFi consoles serve self-signed certificates. When true, a certificate that fails CA
    * verification is still accepted if its SHA-256 fingerprint is in `trustedFingerprints`,
-   * or on first use when that list is empty.
+   * or on first use when that is undefined.
    */
   readonly allowSelfSigned: boolean;
   /** Accepted fingerprints in Node's `fingerprint256` format (uppercase, colon-separated). */
-  readonly trustedFingerprints: readonly string[];
+  readonly trustedFingerprints: readonly string[] | undefined;
   /** External abort, e.g. Homebridge shutdown. */
   readonly signal?: AbortSignal;
 }
@@ -191,7 +191,7 @@ export class WebhookClient {
       }
       const fingerprint = socket.getPeerCertificate()?.fingerprint256;
       const trusted = spec.trustedFingerprints;
-      if (fingerprint === undefined || (trusted.length > 0 && !trusted.includes(fingerprint))) {
+      if (fingerprint === undefined || (trusted !== undefined && !trusted.includes(fingerprint))) {
         settle(new UntrustedCertificateError(fingerprint));
         return;
       }

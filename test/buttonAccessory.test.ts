@@ -54,7 +54,7 @@ function createHarness(button: ButtonConfig = BUTTON, options: HarnessOptions = 
     config: {
       buttons: [button],
       allowSelfSigned: true,
-      trustedFingerprints: options.trustedFingerprints ?? [],
+      trustedFingerprints: options.trustedFingerprints,
       timeoutMs: 5000,
       resetDelayMs: 1000,
     },
@@ -117,8 +117,8 @@ describe('ButtonAccessory', () => {
       apiKey: 'super-secret-key',
       timeoutMs: 5000,
       allowSelfSigned: true,
-      trustedFingerprints: [],
     });
+    expect(send.mock.calls[0]![0].trustedFingerprints).toBeUndefined();
   });
 
   it('stays on for the reset delay after success, then flips off', async () => {
@@ -256,6 +256,17 @@ describe('ButtonAccessory — certificate pinning', () => {
   it('ignores a pin recorded for a different origin', () => {
     const { send, pressOn } = createHarness(BUTTON, {
       context: { certificatePin: { origin: 'https://10.0.0.9', fingerprint256: FP_A } },
+    });
+
+    pressOn();
+
+    expect(send.mock.calls[0]![0].trustedFingerprints).toBeUndefined();
+  });
+
+  it('passes a configured-but-empty list through, so no self-signed certificate is accepted', () => {
+    const { send, pressOn } = createHarness(BUTTON, {
+      trustedFingerprints: [],
+      context: { certificatePin: { origin: ORIGIN, fingerprint256: FP_A } },
     });
 
     pressOn();

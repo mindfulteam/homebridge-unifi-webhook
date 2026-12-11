@@ -75,8 +75,11 @@ export interface ResolvedPlatformConfig {
   readonly buttons: readonly ButtonConfig[];
   readonly sensors: readonly SensorConfig[];
   readonly allowSelfSigned: boolean;
-  /** Console certificate SHA-256 fingerprints, normalized to Node's `fingerprint256` format. */
-  readonly trustedFingerprints: readonly string[];
+  /**
+   * Console certificate SHA-256 fingerprints in Node's `fingerprint256` format. Undefined when
+   * not configured; empty when configured without a valid entry, which accepts no self-signed certificate.
+   */
+  readonly trustedFingerprints: readonly string[] | undefined;
   readonly timeoutMs: number;
   readonly resetDelayMs: number;
   /** Port the incoming-webhook listener binds to (only started when sensors exist). */
@@ -85,8 +88,8 @@ export interface ResolvedPlatformConfig {
   readonly bindHost: string;
   /** Optional shared secret required on incoming requests, on top of the path token. */
   readonly webhookSecret: string | undefined;
-  /** Sources allowed to call the listener; empty allows any. */
-  readonly allowedAddresses: readonly AddressRule[];
+  /** Sources allowed to call the listener. Undefined allows any; empty (configured, none valid) allows none. */
+  readonly allowedAddresses: readonly AddressRule[] | undefined;
 }
 
 type ValidationLog = Pick<Logging, 'warn' | 'error'>;
@@ -104,7 +107,13 @@ interface NumberRange {
 export function validateConfig(raw: PlatformConfig, log: ValidationLog): ResolvedPlatformConfig {
   const globalApiKey = asTrimmedString(raw.apiKey);
   const allowSelfSigned = asBoolean(raw.allowSelfSigned, CONFIG_DEFAULTS.allowSelfSigned, 'allowSelfSigned', log);
-  const trustedFingerprints = parseList(raw.trustedFingerprints, 'trustedFingerprints', asFingerprint, log);
+  const trustedFingerprints = parseSecurityList(
+    raw.trustedFingerprints,
+    'trustedFingerprints',
+    asFingerprint,
+    'every self-signed certificate will be refused',
+    log,
+  );
   const timeoutSeconds = asClampedNumber(raw.timeoutSeconds, CONFIG_DEFAULTS.timeoutSeconds, TIMEOUT_SECONDS_RANGE, 'timeoutSeconds', log);
   const resetDelayMs = asClampedNumber(raw.resetDelayMs, CONFIG_DEFAULTS.resetDelayMs, RESET_DELAY_MS_RANGE, 'resetDelayMs', log);
 
@@ -136,13 +145,19 @@ export function validateConfig(raw: PlatformConfig, log: ValidationLog): Resolve
   const port = Math.trunc(asClampedNumber(raw.port, CONFIG_DEFAULTS.port, PORT_RANGE, 'port', log));
   const bindHost = asTrimmedString(raw.bindHost) ?? CONFIG_DEFAULTS.bindHost;
   const webhookSecret = asTrimmedString(raw.webhookSecret);
-  const allowedAddresses = parseList(raw.allowedAddresses, 'allowedAddresses', asAddressRule, log);
+  const allowedAddresses = parseSecurityList(
+    raw.allowedAddresses,
+    'allowedAddresses',
+    asAddressRule,
+    'every incoming webhook will be refused',
+    log,
+  );
 
   return {
     buttons,
     sensors,
     allowSelfSigned,
-    trustedFingerprints: [...new Set(trustedFingerprints)],
+    trustedFingerprints: trustedFingerprints && [...new Set(trustedFingerprints)],
     timeoutMs: timeoutSeconds * 1000,
     resetDelayMs,
     port,
@@ -152,31 +167,33 @@ export function validateConfig(raw: PlatformConfig, log: ValidationLog): Resolve
   };
 }
 
-function parseList<T>(
+/**
+ * Undefined when unset or blank. A list that was configured but has no valid
+ * entry fails closed as an empty list, so a typo never silently lifts a restriction.
+ */
+function parseSecurityList<T>(
   rawValue: unknown,
   field: string,
   parse: (entry: string) => T | undefined,
+  failClosedEffect: string,
   log: ValidationLog,
-): T[] {
-  if (rawValue === undefined) {
-    return [];
-  }
-  if (!Array.isArray(rawValue)) {
-    log.error(`Config "${field}" must be a list — ignoring it.`);
-    return [];
+): T[] | undefined {
+  const entries = (Array.isArray(rawValue) ? rawValue : [rawValue])
+    .filter((entry) => entry !== undefined && entry !== null && !(typeof entry === 'string' && entry.trim() === ''));
+  if (entries.length === 0) {
+    return undefined;
   }
   const parsed: T[] = [];
-  for (const entry of rawValue) {
-    const text = asTrimmedString(entry);
-    if (text === undefined) {
-      continue;
-    }
-    const value = parse(text);
+  for (const entry of entries) {
+    const value = typeof entry === 'string' ? parse(entry.trim()) : undefined;
     if (value === undefined) {
-      log.warn(`Config "${field}": ignoring invalid entry "${text}".`);
+      log.warn(`Config "${field}": ignoring invalid entry ${JSON.stringify(entry)}.`);
     } else {
       parsed.push(value);
     }
+  }
+  if (parsed.length === 0) {
+    log.error(`Config "${field}" has no valid entry — ${failClosedEffect} until it is fixed.`);
   }
   return parsed;
 }

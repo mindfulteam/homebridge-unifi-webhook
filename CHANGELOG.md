@@ -27,7 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `trustedFingerprints`: pin the console certificate before the first press, or
   accept a renewed certificate after the plugin refuses a changed one.
 - `allowedAddresses`: IPs or CIDR ranges allowed to call the incoming-webhook
-  listener. Empty (the default) accepts any source, as before.
+  listener. Unset (the default) accepts any source, as before.
+
+Both lists fail closed: if one is set but none of its entries is valid, the
+plugin logs an error and refuses rather than silently dropping the
+restriction.
 
 ## [1.1.2] - 2026-12-11
 

@@ -1,12 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { ClientRequest, IncomingMessage, Server, ServerResponse } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import type { RequestOptions } from 'node:https';
 import { createServer as createTcpServer } from 'node:net';
 import type { AddressInfo, Server as TcpServer, Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import type { TLSSocket } from 'node:tls';
 
@@ -22,7 +25,7 @@ function spec(overrides: SpecOverrides): WebhookRequestSpec {
     apiKey: 'test-key',
     timeoutMs: 2000,
     allowSelfSigned: true,
-    trustedFingerprints: [],
+    trustedFingerprints: undefined,
     ...overrides,
   };
 }
@@ -319,6 +322,15 @@ describe('WebhookClient certificate pinning', () => {
     expect(fake.socket()?.destroy).toHaveBeenCalled();
   });
 
+  it('refuses every self-signed certificate when the trusted list is configured but empty', async () => {
+    const fake = createHandshakeTransport({ fingerprint: FP_CONSOLE });
+
+    const result = await new WebhookClient(fake.transport).send(spec({ url: CONSOLE_URL, trustedFingerprints: [] }));
+
+    expect(result).toMatchObject({ ok: false, reason: 'certificate' });
+    expect(fake.socketHandedOver()).toBe(false);
+  });
+
   it('refuses a peer that presents no certificate', async () => {
     const fake = createHandshakeTransport({});
 
@@ -365,12 +377,24 @@ describe('WebhookClient certificate pinning', () => {
   });
 });
 
+/** Undefined only when openssl is not installed; any other failure throws so the suite can't silently skip. */
 function generateSelfSigned(): { key: string; cert: string } | undefined {
-  const args = 'req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=unifi.local -keyout /dev/stdout -out /dev/stdout';
-  const result = spawnSync('openssl', args.split(' '), { encoding: 'utf8' });
-  const key = /-----BEGIN PRIVATE KEY-----[\s\S]+?-----END PRIVATE KEY-----/.exec(result.stdout ?? '')?.[0];
-  const cert = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/.exec(result.stdout ?? '')?.[0];
-  return key && cert ? { key, cert } : undefined;
+  const dir = mkdtempSync(join(tmpdir(), 'uw-tls-'));
+  try {
+    const keyPath = join(dir, 'key.pem');
+    const certPath = join(dir, 'cert.pem');
+    const args = ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=unifi.local'];
+    const result = spawnSync('openssl', [...args, '-keyout', keyPath, '-out', certPath], { encoding: 'utf8' });
+    if ((result.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+      return undefined;
+    }
+    if (result.status !== 0) {
+      throw new Error(`openssl failed: ${result.stderr || result.error?.message}`);
+    }
+    return { key: readFileSync(keyPath, 'utf8'), cert: readFileSync(certPath, 'utf8') };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const selfSigned = generateSelfSigned();

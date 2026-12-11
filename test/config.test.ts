@@ -21,8 +21,8 @@ describe('validateConfig', () => {
     expect(config.timeoutMs).toBe(10_000);
     expect(config.resetDelayMs).toBe(1000);
     expect(config.allowSelfSigned).toBe(true);
-    expect(config.trustedFingerprints).toEqual([]);
-    expect(config.allowedAddresses).toEqual([]);
+    expect(config.trustedFingerprints).toBeUndefined();
+    expect(config.allowedAddresses).toBeUndefined();
     expect(log.warn).not.toHaveBeenCalled();
     expect(log.error).not.toHaveBeenCalled();
   });
@@ -348,15 +348,27 @@ describe('validateConfig — trustedFingerprints', () => {
     const config = validateConfig(asPlatformConfig({ trustedFingerprints: ['not-a-fingerprint', BARE.slice(2), CANONICAL, '  ', 42] }), log);
 
     expect(config.trustedFingerprints).toEqual([CANONICAL]);
-    expect(log.warn).toHaveBeenCalledTimes(2);
+    expect(log.warn).toHaveBeenCalledTimes(3);
+    expect(log.error).not.toHaveBeenCalled();
   });
 
-  it('ignores a value that is not a list', () => {
+  it('accepts a single string as a one-entry list', () => {
+    const config = validateConfig(asPlatformConfig({ trustedFingerprints: BARE }), createLog());
+
+    expect(config.trustedFingerprints).toEqual([CANONICAL]);
+  });
+
+  it('fails closed when configured without a single valid entry', () => {
     const log = createLog();
-    const config = validateConfig(asPlatformConfig({ trustedFingerprints: CANONICAL }), log);
+    const config = validateConfig(asPlatformConfig({ trustedFingerprints: ['AB:CD', 'typo'] }), log);
 
     expect(config.trustedFingerprints).toEqual([]);
-    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('"trustedFingerprints" must be a list'));
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('every self-signed certificate will be refused'));
+  });
+
+  it('treats an empty or blank list as unset', () => {
+    expect(validateConfig(asPlatformConfig({ trustedFingerprints: [] }), createLog()).trustedFingerprints).toBeUndefined();
+    expect(validateConfig(asPlatformConfig({ trustedFingerprints: ['', '  '] }), createLog()).trustedFingerprints).toBeUndefined();
   });
 });
 
@@ -386,11 +398,26 @@ describe('validateConfig — allowedAddresses', () => {
     expect(log.warn).toHaveBeenCalledTimes(6);
   });
 
-  it('ignores a value that is not a list', () => {
+  it('accepts a single string as a one-entry list', () => {
+    const config = validateConfig(asPlatformConfig({ allowedAddresses: '192.168.1.1' }), createLog());
+
+    expect(config.allowedAddresses).toEqual([{ address: '192.168.1.1', prefix: 32, family: 'ipv4' }]);
+  });
+
+  it('fails closed when configured without a single valid entry', () => {
     const log = createLog();
-    const config = validateConfig(asPlatformConfig({ allowedAddresses: '192.168.1.1' }), log);
+    const config = validateConfig(asPlatformConfig({ allowedAddresses: ['unifi.local', 42] }), log);
 
     expect(config.allowedAddresses).toEqual([]);
-    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('"allowedAddresses" must be a list'));
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('ignoring invalid entry 42'));
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('every incoming webhook will be refused'));
+  });
+
+  it('fails closed on a value of the wrong type', () => {
+    const log = createLog();
+    const config = validateConfig(asPlatformConfig({ allowedAddresses: { ip: '192.168.1.1' } }), log);
+
+    expect(config.allowedAddresses).toEqual([]);
+    expect(log.error).toHaveBeenCalledOnce();
   });
 });

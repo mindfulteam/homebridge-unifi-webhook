@@ -32,7 +32,7 @@ afterEach(() => {
 async function start(
   routes: Map<string, WebhookTarget>,
   secret?: string,
-  allowedAddresses: readonly AddressRule[] = [],
+  allowedAddresses: readonly AddressRule[] | undefined = undefined,
   host = '127.0.0.1',
 ): Promise<Running> {
   const log = createMockLog();
@@ -248,7 +248,7 @@ describe('WebhookServer', () => {
     const log = createMockLog();
     const second = new WebhookServer(log);
     running.push(second);
-    second.start({ port: first.port, host: '127.0.0.1', routes: new Map([[TOKEN, target]]), secret: undefined, allowedAddresses: [] });
+    second.start({ port: first.port, host: '127.0.0.1', routes: new Map([[TOKEN, target]]), secret: undefined, allowedAddresses: undefined });
 
     // Give the failing bind a moment to emit 'error'.
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -286,14 +286,29 @@ describe('WebhookServer — allowed source addresses', () => {
     expect(logLines(log).join('\n')).not.toContain(TOKEN);
   });
 
-  it('answers an unknown token from a disallowed source with the same 403, logged quietly', async () => {
+  it('answers an unknown token from a disallowed source with the identical 403, logged quietly and masked', async () => {
     const { port, log } = await start(new Map([[TOKEN, makeTarget('Doorbell')]]), undefined, [ELSEWHERE]);
 
-    const response = await send(port, '/webhook/someOtherTokenValue12345');
+    const known = await send(port, `/webhook/${TOKEN}`);
+    (log.warn as unknown as { mockClear: () => void }).mockClear();
+    const unknown = await send(port, '/webhook/someOtherTokenValue12345');
 
-    expect(response.status).toBe(403);
+    expect(unknown).toEqual(known);
+    expect(unknown.status).toBe(403);
     expect(log.warn).not.toHaveBeenCalled();
     expect(log.debug).toHaveBeenCalledWith(expect.stringContaining('Rejected webhook (403)'));
+    expect(logLines(log).join('\n')).not.toContain('someOtherTokenValue12345');
+  });
+
+  it('refuses every request when the allowlist is configured but empty', async () => {
+    const target = makeTarget('Doorbell');
+    const { port, log } = await start(new Map([[TOKEN, target]]), undefined, []);
+
+    const response = await send(port, `/webhook/${TOKEN}`);
+
+    expect(response.status).toBe(403);
+    expect(target.calls).toHaveLength(0);
+    expect(log.info).toHaveBeenCalledWith(expect.stringContaining('refusing every request'));
   });
 
   it('matches IPv4 clients on a dual-stack listener, where they appear as ::ffff:-mapped', async () => {

@@ -22,8 +22,8 @@ export interface WebhookServerOptions {
   readonly routes: ReadonlyMap<string, WebhookTarget>;
   /** Optional shared secret required on every request, on top of the path token. */
   readonly secret: string | undefined;
-  /** Sources allowed to call the listener; empty allows any. */
-  readonly allowedAddresses: readonly AddressRule[];
+  /** Sources allowed to call the listener. Undefined allows any; empty allows none. */
+  readonly allowedAddresses: readonly AddressRule[] | undefined;
 }
 
 type ServerLog = Pick<Logging, 'info' | 'warn' | 'error' | 'debug'>;
@@ -88,11 +88,9 @@ export class WebhookServer {
     server.listen(options.port, options.host, () => {
       const count = options.routes.size;
       const where = options.host === '0.0.0.0' ? 'all interfaces' : options.host;
-      const sources = options.allowedAddresses.length;
       this.log.info(
         `Webhook listener ready on port ${options.port} (${where}), path ${PATH_PREFIX}<token> — ` +
-        `${count} sensor${count === 1 ? '' : 's'}` +
-        `${sources === 0 ? '' : `, accepting ${sources} allowed source address${sources === 1 ? '' : 'es'} only`}.`,
+        `${count} sensor${count === 1 ? '' : 's'}${describeAllowList(options.allowedAddresses)}.`,
       );
     });
 
@@ -223,8 +221,8 @@ export class WebhookServer {
   }
 }
 
-function buildAllowList(rules: readonly AddressRule[]): BlockList | undefined {
-  if (rules.length === 0) {
+function buildAllowList(rules: readonly AddressRule[] | undefined): BlockList | undefined {
+  if (rules === undefined) {
     return undefined;
   }
   const list = new BlockList();
@@ -232,6 +230,16 @@ function buildAllowList(rules: readonly AddressRule[]): BlockList | undefined {
     list.addSubnet(rule.address, rule.prefix, rule.family);
   }
   return list;
+}
+
+function describeAllowList(rules: readonly AddressRule[] | undefined): string {
+  if (rules === undefined) {
+    return '';
+  }
+  if (rules.length === 0) {
+    return ', refusing every request (no valid allowedAddresses)';
+  }
+  return `, accepting ${rules.length} allowed source address${rules.length === 1 ? '' : 'es'} only`;
 }
 
 function isAllowed(allowList: BlockList, address: string | undefined): boolean {
