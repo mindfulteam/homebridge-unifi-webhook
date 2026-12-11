@@ -29,7 +29,7 @@ Everything is configurable from the Homebridge UI, with zero runtime dependencie
 | | |
 |---|---|
 | Homebridge | `^1.9.0` or `^2.0.0` |
-| Node.js | 22 or 24 (current LTS versions) |
+| Node.js | 22 (22.12+), 24, or 26 (current LTS versions) |
 | UniFi Protect | A console with **Alarm Manager** (UniFi OS 4+ / Protect 5+) |
 
 ## Installation

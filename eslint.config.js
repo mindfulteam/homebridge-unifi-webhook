@@ -22,7 +22,7 @@ export default tseslint.config(
       '@stylistic/linebreak-style': ['error', 'unix'],
       '@stylistic/semi': ['error', 'always'],
       '@stylistic/comma-dangle': ['error', 'always-multiline'],
-      '@stylistic/object-curly-spacing': ['error', 'always'],
+      '@stylistic/list-style': 'error',
       '@stylistic/max-len': ['warn', 160],
       '@stylistic/brace-style': ['error'],
       'dot-notation': 'error',
