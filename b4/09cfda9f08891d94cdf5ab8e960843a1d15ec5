@@ -1,0 +1,64 @@
+src/webhookClient.ts
+  s_6fe8f31a49f3ea::t_24ea63011e7152 3-4,7-8,18-22,24-25,30,33-39,43-44,46,50,53-63,66-68,96-115,122-127,143-144,153-201
+src/buttonAccessory.ts
+  s_6fe8f31a49f3ea::t_fb0a9a1e370ced 9-14,18,45,144,150-152,174-191,246,249
+  s_6fe8f31a49f3ea::t_73cd0ec227357d 247-248
+CHANGELOG.md
+  s_6fe8f31a49f3ea::t_58eb0ed9a35e1b 8-31,116
+README.md
+  s_6fe8f31a49f3ea::t_f0fbb12853a2cb 24,104-105,110,150-159,161-165,167,170,190,204-205,227-228,252,259,266,268
+  s_6fe8f31a49f3ea::t_a7a4b0b9cca131 160,166
+.github/ISSUE_TEMPLATE/bug_report.yml
+  s_6fe8f31a49f3ea::t_58eb0ed9a35e1b 16,22
+src/webhookServer.ts
+  s_6fe8f31a49f3ea::t_73cd0ec227357d 4,9,25-26,70,73,91,94-95,116-123,133-142,177,182,226-239
+  s_6fe8f31a49f3ea::t_f6c510e39f9f55 240
+src/platform.ts
+  s_6fe8f31a49f3ea::t_fb0a9a1e370ced 64-68,98,126-130
+test/webhookClient.test.ts
+  s_6fe8f31a49f3ea::t_058d6ef966bc1b 1-2,6-11,13,25,143,147-157,160,162-164,180,197,213,222-368,371-446,453-459,462-463
+  s_6fe8f31a49f3ea::t_11f97e999dea95 369-370
+  s_6fe8f31a49f3ea::t_6b4e555260b6e3 447-452,460-461
+package.json
+  s_6fe8f31a49f3ea::t_58eb0ed9a35e1b 5
+test/schema.test.ts
+  s_6fe8f31a49f3ea::t_58eb0ed9a35e1b 16-35
+test/config.test.ts
+  s_6fe8f31a49f3ea::t_fc7664c4501330 24-25,326-396
+test/webhookServer.test.ts
+  s_6fe8f31a49f3ea::t_770bb00bc285f2 251
+  s_6fe8f31a49f3ea::t_fc7664c4501330 5,32-37,41,261-307
+  s_6fe8f31a49f3ea::t_b9e4b96fea8761 308
+test/buttonAccessory.test.ts
+  s_6fe8f31a49f3ea::t_d77146b3c0f025 21-28,32,42,44,54-60,63,67,75,120,228-308
+  s_6fe8f31a49f3ea::t_d9cd2a01fce870 309-310
+config.schema.json
+  s_6fe8f31a49f3ea::t_1376b1f655102d 88-94,97,174-178,181
+  s_6fe8f31a49f3ea::t_1abf30d16e8970 95-96,179-180,221-230,259-268
+  s_6fe8f31a49f3ea::t_8190c3ba84205a 182
+test/platform.test.ts
+  s_6fe8f31a49f3ea::t_fc7664c4501330 77-93,177,183-189
+  s_6fe8f31a49f3ea::t_e30c47af863fa1 190
+src/config.ts
+  s_6fe8f31a49f3ea::t_9538d70aa1b6b5 186,196,201
+  s_6fe8f31a49f3ea::t_d185f38e297b66 1-2,67-73,78-79,88-89,107,139,145,151,155-185,187-195,197-200,202
+  s_6fe8f31a49f3ea::t_5b71accba43245 203
+package-lock.json
+  s_6fe8f31a49f3ea::t_0e73d05b18d823 3,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b409cfda9f08891d94cdf5ab8e960843a1d15ec5",
+  "prompts": {},
+  "sessions": {
+    "s_6fe8f31a49f3ea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "822162d4-b125-43cb-97ea-8f39c1cf532d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Stefan H. <stefan.hiienurm@gmail.com>"
+    }
+  }
+}
