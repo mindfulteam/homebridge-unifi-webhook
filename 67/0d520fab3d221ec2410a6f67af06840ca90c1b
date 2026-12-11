@@ -1,0 +1,21 @@
+README.md
+  s_6fe8f31a49f3ea::t_837ef513e9fb7f 269
+CHANGELOG.md
+  s_6fe8f31a49f3ea::t_837ef513e9fb7f 32,34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "670d520fab3d221ec2410a6f67af06840ca90c1b",
+  "prompts": {},
+  "sessions": {
+    "s_6fe8f31a49f3ea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "822162d4-b125-43cb-97ea-8f39c1cf532d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Stefan H. <stefan.hiienurm@gmail.com>"
+    }
+  }
+}
