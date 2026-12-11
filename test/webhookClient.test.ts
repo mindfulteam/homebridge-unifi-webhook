@@ -365,6 +365,17 @@ describe('WebhookClient certificate pinning', () => {
     expect(fake.socket()?.destroy).toHaveBeenCalled();
   });
 
+  it('never dials when the caller has already aborted', async () => {
+    const fake = createHandshakeTransport({ hang: true });
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await new WebhookClient(fake.transport).send(spec({ url: CONSOLE_URL, signal: controller.signal }));
+
+    expect(result).toMatchObject({ ok: false, reason: 'aborted' });
+    expect(fake.connectOptions).toHaveLength(0);
+  });
+
   it('sends SNI for hostnames and strips brackets from IPv6 literals', async () => {
     const named = createHandshakeTransport({ fingerprint: FP_CONSOLE });
     const v6 = createHandshakeTransport({ fingerprint: FP_CONSOLE });

@@ -90,7 +90,7 @@
       "trustedFingerprints": {
         "title": "Trusted Certificate Fingerprints (advanced)",
         "type": "array",
-        "description": "SHA-256 fingerprints of your console's certificate. Optional, and only used while Allow Self-Signed Certificates is on: when set, a self-signed certificate is accepted only if it is listed here (a publicly trusted certificate matching the URL's host is always accepted). Use it to pin the certificate before the first press, or to accept a renewed certificate after the plugin refuses a changed one. The fingerprint is printed in the Homebridge log, and shown in your browser's certificate details.",
+        "description": "SHA-256 fingerprints of your console's certificate. Optional, and only used while Allow Self-Signed Certificates is on: when set, a self-signed certificate is accepted only if it is listed here (a publicly trusted certificate matching the URL's host is always accepted). Use it to pin the certificate before the first press, or to accept a renewed certificate after the plugin refuses a changed one. Confirm a fingerprint on the console itself before adding it (see the README) — a browser on an intercepted network would show the impostor's.",
         "items": {
           "title": "SHA-256 Fingerprint",
           "type": "string"

@@ -111,6 +111,7 @@ export function validateConfig(raw: PlatformConfig, log: ValidationLog): Resolve
     raw.trustedFingerprints,
     'trustedFingerprints',
     asFingerprint,
+    'a SHA-256 fingerprint (64 hex digits)',
     'every self-signed certificate will be refused',
     log,
   );
@@ -149,6 +150,7 @@ export function validateConfig(raw: PlatformConfig, log: ValidationLog): Resolve
     raw.allowedAddresses,
     'allowedAddresses',
     asAddressRule,
+    'an IP address or CIDR range',
     'every incoming webhook will be refused',
     log,
   );
@@ -170,28 +172,33 @@ export function validateConfig(raw: PlatformConfig, log: ValidationLog): Resolve
 /**
  * Undefined when unset or blank. A list that was configured but has no valid
  * entry fails closed as an empty list, so a typo never silently lifts a restriction.
+ * Invalid entries are reported by position only: a mis-pasted value may be a credential.
  */
 function parseSecurityList<T>(
   rawValue: unknown,
   field: string,
   parse: (entry: string) => T | undefined,
+  expected: string,
   failClosedEffect: string,
   log: ValidationLog,
 ): T[] | undefined {
+  if (rawValue === undefined || rawValue === null) {
+    return undefined;
+  }
   const entries = (Array.isArray(rawValue) ? rawValue : [rawValue])
-    .filter((entry) => entry !== undefined && entry !== null && !(typeof entry === 'string' && entry.trim() === ''));
+    .filter((entry) => !(typeof entry === 'string' && entry.trim() === ''));
   if (entries.length === 0) {
     return undefined;
   }
   const parsed: T[] = [];
-  for (const entry of entries) {
+  entries.forEach((entry, index) => {
     const value = typeof entry === 'string' ? parse(entry.trim()) : undefined;
     if (value === undefined) {
-      log.warn(`Config "${field}": ignoring invalid entry ${JSON.stringify(entry)}.`);
+      log.warn(`Config "${field}": entry ${index + 1} is not ${expected} — ignoring it.`);
     } else {
       parsed.push(value);
     }
-  }
+  });
   if (parsed.length === 0) {
     log.error(`Config "${field}" has no valid entry — ${failClosedEffect} until it is fixed.`);
   }
@@ -207,9 +214,10 @@ function asFingerprint(value: string): string | undefined {
   return hex.match(/../g)!.join(':');
 }
 
+/** IPv6 zone ids (`fe80::1%en0`) are rejected: `net.BlockList` drops the zone and would match every interface. */
 function asAddressRule(value: string): AddressRule | undefined {
   const [address = '', prefixText, ...rest] = value.split('/');
-  const version = isIP(address);
+  const version = address.includes('%') ? 0 : isIP(address);
   if (version === 0 || rest.length > 0 || (prefixText !== undefined && !/^\d{1,3}$/.test(prefixText))) {
     return undefined;
   }

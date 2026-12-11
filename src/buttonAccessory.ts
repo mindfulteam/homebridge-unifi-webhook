@@ -244,8 +244,9 @@ function hintFor(result: Extract<WebhookResult, { ok: false }>): string {
     return 'the console did not respond — check the host/IP and that the console is reachable';
   }
   if (result.reason === 'certificate') {
-    return 'if the console was reset, replaced, or its certificate renewed, verify that fingerprint and add it under ' +
-      '"Trusted Certificate Fingerprints"; otherwise something on your network may be intercepting the connection';
+    return 'if the console was reset, replaced, or its certificate renewed, confirm that fingerprint on the console ' +
+      'itself (see the README) and add it under "Trusted Certificate Fingerprints"; otherwise something on your ' +
+      'network may be intercepting the connection';
   }
   if (result.reason === 'network' && /CERT|certificate|SSL|TLS/i.test(result.message)) {
     return 'the console certificate was rejected — enable "Allow self-signed certificates"';

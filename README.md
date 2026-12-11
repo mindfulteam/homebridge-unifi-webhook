@@ -157,13 +157,13 @@ UniFi consoles serve a self-signed certificate on the LAN, so it can't be verifi
 
 A publicly trusted certificate that matches the URL's host is accepted as usual and never pinned.
 
-If the console is reset, replaced, or renews its certificate, presses fail with *"the console presented a certificate that is not trusted (SHA-256 …)"*. Check that fingerprint against the console's own certificate — in your browser's certificate details for `https://<console-ip>`, or with:
+If the console is reset, replaced, or renews its certificate, presses fail with *"the console presented a certificate that is not trusted (SHA-256 …)"*. Before trusting the new fingerprint, **read it on the console itself** — not through the network path that just failed: if something is intercepting that path, a browser or `openssl s_client` on the same network would show you the interceptor's certificate and "confirm" it. With SSH enabled (**Settings → Control Plane → Console → SSH**), run on the console:
 
 ```sh
-openssl s_client -connect <console-ip>:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+openssl x509 -in /data/unifi-core/config/unifi-core.crt -noout -fingerprint -sha256
 ```
 
-If they match, add it under **Trusted Certificate Fingerprints** (`trustedFingerprints`) — any format works (colons, spaces, or the openssl line as-is). Setting it up front also pins the certificate before the very first press. If they don't match, something on your network is impersonating the console.
+(That is the certificate path on current UniFi OS; older firmware differs, so check it exists on yours.) If it matches the fingerprint in the log, add it under **Trusted Certificate Fingerprints** (`trustedFingerprints`) — any format works (colons, spaces, or the openssl line as-is). Setting it up front also pins the certificate before the very first press. If it doesn't match, something on your network is impersonating the console — don't add it.
 
 ### Failure handling
 
@@ -249,7 +249,7 @@ Buttons are plain HomeKit switches and sensors are real HomeKit sensors, so ever
 | `HTTP 401` in the log | Missing or wrong API key. Create one under **Settings → Control Plane → Integrations**. |
 | `HTTP 404` in the log | The webhook id no longer exists — re-copy the URL from Alarm Manager. |
 | Certificate errors with `allowSelfSigned: false` | Your console serves a self-signed certificate — re-enable `allowSelfSigned`. |
-| `…presented a certificate that is not trusted…` | The console's certificate changed since it was pinned. If you reset, replaced, or re-certified the console, verify the fingerprint and add it to `trustedFingerprints` — see [Console certificate](#console-certificate). If you didn't, treat it as a possible interception. |
+| `…presented a certificate that is not trusted…` | The console's certificate changed since it was pinned. If you reset, replaced, or re-certified the console, confirm the fingerprint on the console itself and add it to `trustedFingerprints` — see [Console certificate](#console-certificate). If you didn't, treat it as a possible interception. |
 | Timeouts | Wrong console IP, VLAN/firewall in the way, or the console is down. |
 | A button disappeared from HomeKit | Its config entry was removed or its `url`/`id` (= identity) changed. See [identity](#renaming-buttons--accessory-identity). |
 | Renamed in the Home app, name came back | Names set in the plugin config win on restart. Rename in the plugin settings instead. |

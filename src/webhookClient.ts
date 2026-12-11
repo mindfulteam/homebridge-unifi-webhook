@@ -80,6 +80,9 @@ export class WebhookClient {
   }
 
   private dispatch(spec: WebhookRequestSpec): Promise<WebhookResult> {
+    if (spec.signal?.aborted) {
+      return Promise.resolve({ ok: false, reason: 'aborted', message: 'request aborted' });
+    }
     return new Promise((resolve) => {
       const startedAt = Date.now();
       const isHttps = spec.url.protocol === 'https:';
@@ -179,6 +182,10 @@ export class WebhookClient {
     };
     const onAbort = (): void => settle(new Error('request aborted'));
 
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
     signal.addEventListener('abort', onAbort, { once: true });
     // Stays attached after the hand-off: the request installs its own error
     // listener a tick later, and an unhandled socket error would crash Homebridge.

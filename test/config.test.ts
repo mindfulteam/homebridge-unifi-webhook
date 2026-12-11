@@ -366,9 +366,27 @@ describe('validateConfig — trustedFingerprints', () => {
     expect(log.error).toHaveBeenCalledWith(expect.stringContaining('every self-signed certificate will be refused'));
   });
 
-  it('treats an empty or blank list as unset', () => {
+  it('treats an empty, blank, or null list as unset', () => {
     expect(validateConfig(asPlatformConfig({ trustedFingerprints: [] }), createLog()).trustedFingerprints).toBeUndefined();
     expect(validateConfig(asPlatformConfig({ trustedFingerprints: ['', '  '] }), createLog()).trustedFingerprints).toBeUndefined();
+    expect(validateConfig(asPlatformConfig({ trustedFingerprints: null }), createLog()).trustedFingerprints).toBeUndefined();
+  });
+
+  it('fails closed on a list of nulls instead of treating it as unset', () => {
+    const log = createLog();
+    const config = validateConfig(asPlatformConfig({ trustedFingerprints: [null, null] }), log);
+
+    expect(config.trustedFingerprints).toEqual([]);
+    expect(log.error).toHaveBeenCalledOnce();
+  });
+
+  it('never echoes a rejected entry, which may be a mis-pasted credential', () => {
+    const log = createLog();
+    validateConfig(asPlatformConfig({ trustedFingerprints: ['super-secret-api-key'] }), log);
+
+    const lines = [...log.warn.mock.calls, ...log.error.mock.calls].map((call) => String(call[0])).join('\n');
+    expect(lines).toContain('entry 1 is not a SHA-256 fingerprint');
+    expect(lines).not.toContain('super-secret-api-key');
   });
 });
 
@@ -391,11 +409,21 @@ describe('validateConfig — allowedAddresses', () => {
   it('skips hostnames, bad prefixes, and malformed ranges with a warning', () => {
     const log = createLog();
     const config = validateConfig(asPlatformConfig({
-      allowedAddresses: ['unifi.local', '10.0.0.0/33', '10.0.0.0/-1', '10.0.0.0/8/1', '10.0.0.0/', 'fd00::/129', '192.168.1.1'],
+      allowedAddresses: [
+        'unifi.local',
+        '10.0.0.0/33',
+        '10.0.0.0/-1',
+        '10.0.0.0/8/1',
+        '10.0.0.0/',
+        'fd00::/129',
+        'fe80::1%en0',
+        'fe80::%en0/64',
+        '192.168.1.1',
+      ],
     }), log);
 
     expect(config.allowedAddresses).toEqual([{ address: '192.168.1.1', prefix: 32, family: 'ipv4' }]);
-    expect(log.warn).toHaveBeenCalledTimes(6);
+    expect(log.warn).toHaveBeenCalledTimes(8);
   });
 
   it('accepts a single string as a one-entry list', () => {
@@ -409,7 +437,7 @@ describe('validateConfig — allowedAddresses', () => {
     const config = validateConfig(asPlatformConfig({ allowedAddresses: ['unifi.local', 42] }), log);
 
     expect(config.allowedAddresses).toEqual([]);
-    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('ignoring invalid entry 42'));
+    expect(log.warn).toHaveBeenCalledWith('Config "allowedAddresses": entry 2 is not an IP address or CIDR range — ignoring it.');
     expect(log.error).toHaveBeenCalledWith(expect.stringContaining('every incoming webhook will be refused'));
   });
 
