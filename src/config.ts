@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 import type { Logging, PlatformConfig } from 'homebridge';
 
 export type HttpMethod = 'GET' | 'POST';
@@ -62,10 +64,22 @@ export interface SensorConfig {
   readonly resetDelayMs: number;
 }
 
+/** One allowed source for incoming webhooks; a single address is a /32 or /128 subnet. */
+export interface AddressRule {
+  readonly address: string;
+  readonly prefix: number;
+  readonly family: 'ipv4' | 'ipv6';
+}
+
 export interface ResolvedPlatformConfig {
   readonly buttons: readonly ButtonConfig[];
   readonly sensors: readonly SensorConfig[];
   readonly allowSelfSigned: boolean;
+  /**
+   * Console certificate SHA-256 fingerprints in Node's `fingerprint256` format. Undefined when
+   * not configured; empty when configured without a valid entry, which accepts no self-signed certificate.
+   */
+  readonly trustedFingerprints: readonly string[] | undefined;
   readonly timeoutMs: number;
   readonly resetDelayMs: number;
   /** Port the incoming-webhook listener binds to (only started when sensors exist). */
@@ -74,6 +88,8 @@ export interface ResolvedPlatformConfig {
   readonly bindHost: string;
   /** Optional shared secret required on incoming requests, on top of the path token. */
   readonly webhookSecret: string | undefined;
+  /** Sources allowed to call the listener. Undefined allows any; empty (configured, none valid) allows none. */
+  readonly allowedAddresses: readonly AddressRule[] | undefined;
 }
 
 type ValidationLog = Pick<Logging, 'warn' | 'error'>;
@@ -91,6 +107,14 @@ interface NumberRange {
 export function validateConfig(raw: PlatformConfig, log: ValidationLog): ResolvedPlatformConfig {
   const globalApiKey = asTrimmedString(raw.apiKey);
   const allowSelfSigned = asBoolean(raw.allowSelfSigned, CONFIG_DEFAULTS.allowSelfSigned, 'allowSelfSigned', log);
+  const trustedFingerprints = parseSecurityList(
+    raw.trustedFingerprints,
+    'trustedFingerprints',
+    asFingerprint,
+    'a SHA-256 fingerprint (64 hex digits)',
+    'every self-signed certificate will be refused',
+    log,
+  );
   const timeoutSeconds = asClampedNumber(raw.timeoutSeconds, CONFIG_DEFAULTS.timeoutSeconds, TIMEOUT_SECONDS_RANGE, 'timeoutSeconds', log);
   const resetDelayMs = asClampedNumber(raw.resetDelayMs, CONFIG_DEFAULTS.resetDelayMs, RESET_DELAY_MS_RANGE, 'resetDelayMs', log);
 
@@ -122,17 +146,84 @@ export function validateConfig(raw: PlatformConfig, log: ValidationLog): Resolve
   const port = Math.trunc(asClampedNumber(raw.port, CONFIG_DEFAULTS.port, PORT_RANGE, 'port', log));
   const bindHost = asTrimmedString(raw.bindHost) ?? CONFIG_DEFAULTS.bindHost;
   const webhookSecret = asTrimmedString(raw.webhookSecret);
+  const allowedAddresses = parseSecurityList(
+    raw.allowedAddresses,
+    'allowedAddresses',
+    asAddressRule,
+    'an IP address or CIDR range',
+    'every incoming webhook will be refused',
+    log,
+  );
 
   return {
     buttons,
     sensors,
     allowSelfSigned,
+    trustedFingerprints: trustedFingerprints && [...new Set(trustedFingerprints)],
     timeoutMs: timeoutSeconds * 1000,
     resetDelayMs,
     port,
     bindHost,
     webhookSecret,
+    allowedAddresses,
   };
+}
+
+/**
+ * Undefined when unset or blank. A list that was configured but has no valid
+ * entry fails closed as an empty list, so a typo never silently lifts a restriction.
+ * Invalid entries are reported by position only: a mis-pasted value may be a credential.
+ */
+function parseSecurityList<T>(
+  rawValue: unknown,
+  field: string,
+  parse: (entry: string) => T | undefined,
+  expected: string,
+  failClosedEffect: string,
+  log: ValidationLog,
+): T[] | undefined {
+  if (rawValue === undefined || rawValue === null) {
+    return undefined;
+  }
+  const entries = (Array.isArray(rawValue) ? rawValue : [rawValue])
+    .filter((entry) => !(typeof entry === 'string' && entry.trim() === ''));
+  if (entries.length === 0) {
+    return undefined;
+  }
+  const parsed: T[] = [];
+  entries.forEach((entry, index) => {
+    const value = typeof entry === 'string' ? parse(entry.trim()) : undefined;
+    if (value === undefined) {
+      log.warn(`Config "${field}": entry ${index + 1} is not ${expected} — ignoring it.`);
+    } else {
+      parsed.push(value);
+    }
+  });
+  if (parsed.length === 0) {
+    log.error(`Config "${field}" has no valid entry — ${failClosedEffect} until it is fixed.`);
+  }
+  return parsed;
+}
+
+/** Accepts colon-, space-, or un-separated hex, as shown by browsers and openssl. */
+function asFingerprint(value: string): string | undefined {
+  const hex = value.replace(/^sha-?256\s*(?:fingerprint)?\s*[=:]?/i, '').replace(/[\s:]/g, '').toUpperCase();
+  if (!/^[0-9A-F]{64}$/.test(hex)) {
+    return undefined;
+  }
+  return hex.match(/../g)!.join(':');
+}
+
+/** IPv6 zone ids (`fe80::1%en0`) are rejected: `net.BlockList` drops the zone and would match every interface. */
+function asAddressRule(value: string): AddressRule | undefined {
+  const [address = '', prefixText, ...rest] = value.split('/');
+  const version = address.includes('%') ? 0 : isIP(address);
+  if (version === 0 || rest.length > 0 || (prefixText !== undefined && !/^\d{1,3}$/.test(prefixText))) {
+    return undefined;
+  }
+  const maxPrefix = version === 4 ? 32 : 128;
+  const prefix = prefixText === undefined ? maxPrefix : Number(prefixText);
+  return prefix > maxPrefix ? undefined : { address, prefix, family: version === 4 ? 'ipv4' : 'ipv6' };
 }
 
 function validateSensors(rawValue: unknown, log: ValidationLog): SensorConfig[] {

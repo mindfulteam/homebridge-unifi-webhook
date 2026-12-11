@@ -13,13 +13,13 @@ body:
     id: logs
     attributes:
       label: Homebridge log
-      description: Relevant log lines, ideally with debug mode (-D) enabled. API keys are never logged by this plugin, but double-check before pasting.
+      description: Relevant log lines, ideally with debug mode (-D) enabled. API keys are never logged by this plugin, but the sensor webhook URLs printed at startup contain secret tokens — remove them, and double-check before pasting.
       render: text
   - type: textarea
     id: config
     attributes:
       label: Plugin config
-      description: The UniFiWebhook platform block from your config.json. Replace API keys and webhook ids with placeholders.
+      description: The UniFiWebhook platform block from your config.json. Replace API keys, webhook ids, sensor tokens, and webhookSecret with placeholders.
       render: json
   - type: input
     id: plugin-version
