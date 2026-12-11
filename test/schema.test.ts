@@ -13,6 +13,26 @@ describe('config.schema.json', () => {
     expect(schema.customUi).toBe(true);
   });
 
+  it('places every platform option in the layout', () => {
+    const layoutKeys = new Set<string>();
+    const collect = (node: unknown): void => {
+      if (typeof node === 'string') {
+        layoutKeys.add(node);
+      } else if (Array.isArray(node)) {
+        node.forEach(collect);
+      } else if (node !== null && typeof node === 'object') {
+        const entry = node as { key?: unknown; items?: unknown };
+        if (typeof entry.key === 'string') {
+          layoutKeys.add(entry.key);
+        }
+        collect(entry.items);
+      }
+    };
+    collect(schema.layout);
+
+    expect([...layoutKeys]).toEqual(expect.arrayContaining(Object.keys(schema.schema.properties)));
+  });
+
   it('stays aligned with the platform identity', () => {
     expect(schema.pluginAlias).toBe(PLATFORM_NAME);
     expect(schema.pluginType).toBe('platform');

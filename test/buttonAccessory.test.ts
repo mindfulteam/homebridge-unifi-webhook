@@ -18,9 +18,18 @@ const BUTTON: ButtonConfig = {
   doublePressWindowMs: 3000,
 };
 
+const FP_A = Array.from({ length: 32 }, () => 'AA').join(':');
+const FP_B = Array.from({ length: 32 }, () => 'BB').join(':');
+
+interface HarnessOptions {
+  trustedFingerprints?: readonly string[];
+  context?: Partial<ButtonAccessoryContext>;
+}
+
 interface Harness {
   log: Logging;
   send: ReturnType<typeof vi.fn>;
+  updateAccessory: ReturnType<typeof vi.fn>;
   resolveSend: (result: WebhookResult) => void;
   accessory: FakePlatformAccessory;
   handler: ButtonAccessory;
@@ -30,8 +39,9 @@ interface Harness {
   switchService: ReturnType<FakePlatformAccessory['addService']>;
 }
 
-function createHarness(button: ButtonConfig = BUTTON): Harness {
+function createHarness(button: ButtonConfig = BUTTON, options: HarnessOptions = {}): Harness {
   const log = createMockLog();
+  const updateAccessory = vi.fn();
   let resolveSend: (result: WebhookResult) => void = () => {};
   const send = vi.fn((_spec: WebhookRequestSpec) => new Promise<WebhookResult>((resolve) => {
     resolveSend = resolve;
@@ -41,12 +51,20 @@ function createHarness(button: ButtonConfig = BUTTON): Harness {
     log,
     Service: SERVICE_TOKENS,
     Characteristic: CHARACTERISTIC_TOKENS,
-    config: { buttons: [button], allowSelfSigned: true, timeoutMs: 5000, resetDelayMs: 1000 },
+    config: {
+      buttons: [button],
+      allowSelfSigned: true,
+      trustedFingerprints: options.trustedFingerprints ?? [],
+      timeoutMs: 5000,
+      resetDelayMs: 1000,
+    },
     client: { send },
     shutdownSignal: new AbortController().signal,
+    updateAccessory,
   } as unknown as UniFiWebhookPlatform;
 
   const accessory = new FakePlatformAccessory(button.name, 'uuid:test');
+  accessory.context = { key: button.key, schemaVersion: 1, ...options.context };
   const handler = new ButtonAccessory(platform, accessory as unknown as PlatformAccessory<ButtonAccessoryContext>, button);
 
   const switchService = accessory.getService('Switch')!;
@@ -54,6 +72,7 @@ function createHarness(button: ButtonConfig = BUTTON): Harness {
   return {
     log,
     send,
+    updateAccessory,
     resolveSend: (result) => resolveSend(result),
     accessory,
     handler,
@@ -98,6 +117,7 @@ describe('ButtonAccessory', () => {
       apiKey: 'super-secret-key',
       timeoutMs: 5000,
       allowSelfSigned: true,
+      trustedFingerprints: [],
     });
   });
 
@@ -202,6 +222,89 @@ describe('ButtonAccessory', () => {
     handler.dispose();
     await vi.advanceTimersByTimeAsync(5000);
     expect(switchService.updateCharacteristic).not.toHaveBeenCalled();
+  });
+});
+
+describe('ButtonAccessory — certificate pinning', () => {
+  const ORIGIN = BUTTON.url!.origin;
+
+  it('pins the certificate after the first successful press and persists it', async () => {
+    const { pressOn, resolveSend, accessory, updateAccessory, log } = createHarness();
+
+    pressOn();
+    resolveSend({ ok: true, status: 204, durationMs: 5, certificateFingerprint: FP_A });
+    await flush();
+
+    expect(accessory.context.certificatePin).toEqual({ origin: ORIGIN, fingerprint256: FP_A });
+    expect(updateAccessory).toHaveBeenCalledWith(accessory);
+    expect(log.info).toHaveBeenCalledWith(expect.stringContaining(`trusting the certificate of ${ORIGIN} (SHA-256 ${FP_A})`));
+  });
+
+  it('sends the stored pin on later presses and does not re-persist an unchanged pin', async () => {
+    const { send, pressOn, resolveSend, updateAccessory } = createHarness(BUTTON, {
+      context: { certificatePin: { origin: ORIGIN, fingerprint256: FP_A } },
+    });
+
+    pressOn();
+    expect(send.mock.calls[0]![0]).toMatchObject({ trustedFingerprints: [FP_A] });
+    resolveSend({ ok: true, status: 204, durationMs: 5, certificateFingerprint: FP_A });
+    await flush();
+
+    expect(updateAccessory).not.toHaveBeenCalled();
+  });
+
+  it('ignores a pin recorded for a different origin', () => {
+    const { send, pressOn } = createHarness(BUTTON, {
+      context: { certificatePin: { origin: 'https://10.0.0.9', fingerprint256: FP_A } },
+    });
+
+    pressOn();
+
+    expect(send.mock.calls[0]![0]).toMatchObject({ trustedFingerprints: [] });
+  });
+
+  it('prefers configured fingerprints over the stored pin, then re-pins to the accepted one', async () => {
+    const { send, pressOn, resolveSend, accessory } = createHarness(BUTTON, {
+      trustedFingerprints: [FP_B],
+      context: { certificatePin: { origin: ORIGIN, fingerprint256: FP_A } },
+    });
+
+    pressOn();
+    expect(send.mock.calls[0]![0]).toMatchObject({ trustedFingerprints: [FP_B] });
+    resolveSend({ ok: true, status: 204, durationMs: 5, certificateFingerprint: FP_B });
+    await flush();
+
+    expect(accessory.context.certificatePin).toEqual({ origin: ORIGIN, fingerprint256: FP_B });
+  });
+
+  it('does not pin a publicly trusted certificate', async () => {
+    const { pressOn, resolveSend, accessory, updateAccessory } = createHarness();
+
+    pressOn();
+    resolveSend({ ok: true, status: 204, durationMs: 5 });
+    await flush();
+
+    expect(accessory.context.certificatePin).toBeUndefined();
+    expect(updateAccessory).not.toHaveBeenCalled();
+  });
+
+  it('logs how to accept a changed certificate when the pin does not match', async () => {
+    const { pressOn, resolveSend, log, accessory } = createHarness(BUTTON, {
+      context: { certificatePin: { origin: ORIGIN, fingerprint256: FP_A } },
+    });
+
+    pressOn();
+    resolveSend({
+      ok: false,
+      reason: 'certificate',
+      message: `the console presented a certificate that is not trusted (SHA-256 ${FP_B})`,
+    });
+    await flush();
+
+    const errorLine = (log.error as ReturnType<typeof vi.fn>).mock.calls[0]![0] as string;
+    expect(errorLine).toContain(FP_B);
+    expect(errorLine).toContain('Trusted Certificate Fingerprints');
+    expect(accessory.context.certificatePin).toEqual({ origin: ORIGIN, fingerprint256: FP_A });
   });
 });
 

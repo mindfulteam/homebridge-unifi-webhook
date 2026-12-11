@@ -61,6 +61,11 @@ export class UniFiWebhookPlatform implements DynamicPlatformPlugin {
     return this.shutdownController.signal;
   }
 
+  /** Persists a changed accessory context to Homebridge's accessory cache. */
+  updateAccessory(accessory: PlatformAccessory): void {
+    this.api.updatePlatformAccessories([accessory]);
+  }
+
   /** Called by Homebridge once for every accessory restored from disk. */
   configureAccessory(accessory: PlatformAccessory): void {
     this.log.debug(`Restoring accessory from cache: ${accessory.displayName}`);
@@ -90,6 +95,7 @@ export class UniFiWebhookPlatform implements DynamicPlatformPlugin {
         host: this.config.bindHost,
         routes: this.routes,
         secret: this.config.webhookSecret,
+        allowedAddresses: this.config.allowedAddresses,
       });
       if (this.config.webhookSecret !== undefined) {
         this.log.info(
@@ -117,7 +123,11 @@ export class UniFiWebhookPlatform implements DynamicPlatformPlugin {
           cached.updateDisplayName(button.name);
         }
         if (contextStale) {
-          cached.context = { key: button.key, schemaVersion: CONTEXT_SCHEMA_VERSION } satisfies ButtonAccessoryContext;
+          cached.context = {
+            key: button.key,
+            schemaVersion: CONTEXT_SCHEMA_VERSION,
+            ...(context?.certificatePin === undefined ? {} : { certificatePin: context.certificatePin }),
+          } satisfies ButtonAccessoryContext;
         }
         this.handlers.push(new ButtonAccessory(this, cached as PlatformAccessory<ButtonAccessoryContext>, button));
         if (renamed || contextStale) {

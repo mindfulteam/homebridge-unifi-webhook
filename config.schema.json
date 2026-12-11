@@ -85,7 +85,16 @@
         "title": "Allow Self-Signed Certificates",
         "type": "boolean",
         "default": true,
-        "description": "UniFi consoles serve a self-signed certificate on the LAN. Disable only if your console presents a trusted certificate."
+        "description": "UniFi consoles serve a self-signed certificate on the LAN. The plugin remembers that certificate on the first successful press and refuses any other one afterwards, so the API key is never sent to an impostor. Disable only if your console presents a publicly trusted certificate."
+      },
+      "trustedFingerprints": {
+        "title": "Trusted Certificate Fingerprints (advanced)",
+        "type": "array",
+        "description": "SHA-256 fingerprints of your console's certificate. Optional: when set, only these certificates are accepted — use it to pin the certificate before the first press, or to accept a renewed certificate after the plugin refuses a changed one. The fingerprint is printed in the Homebridge log, and shown in your browser's certificate details.",
+        "items": {
+          "title": "SHA-256 Fingerprint",
+          "type": "string"
+        }
       },
       "timeoutSeconds": {
         "title": "Request Timeout (seconds)",
@@ -162,6 +171,15 @@
         "placeholder": "0.0.0.0",
         "description": "Network interface the listener binds to. Defaults to all interfaces so the console can reach it; set a specific IP to restrict it."
       },
+      "allowedAddresses": {
+        "title": "Allowed Source Addresses (advanced)",
+        "type": "array",
+        "description": "Only accept incoming webhooks from these IP addresses or CIDR ranges — typically your UniFi console's IP. Requests from anywhere else are refused with 403. Leave empty to accept any source.",
+        "items": {
+          "title": "IP Address or CIDR Range",
+          "type": "string"
+        }
+      },
       "webhookSecret": {
         "title": "Incoming Webhook Secret (advanced)",
         "type": "string",
@@ -200,6 +218,16 @@
           ]
         },
         "allowSelfSigned",
+        {
+          "key": "trustedFingerprints",
+          "type": "array",
+          "items": {
+            "key": "trustedFingerprints[]",
+            "type": "string",
+            "title": "SHA-256 Fingerprint",
+            "placeholder": "AB:CD:EF:…"
+          }
+        },
         "timeoutSeconds",
         "resetDelayMs"
       ]
@@ -228,6 +256,16 @@
         },
         "port",
         "bindHost",
+        {
+          "key": "allowedAddresses",
+          "type": "array",
+          "items": {
+            "key": "allowedAddresses[]",
+            "type": "string",
+            "title": "IP Address or CIDR Range",
+            "placeholder": "e.g. 192.168.1.1"
+          }
+        },
         "webhookSecret"
       ]
     }

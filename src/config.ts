@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 import type { Logging, PlatformConfig } from 'homebridge';
 
 export type HttpMethod = 'GET' | 'POST';
@@ -62,10 +64,19 @@ export interface SensorConfig {
   readonly resetDelayMs: number;
 }
 
+/** One allowed source for incoming webhooks; a single address is a /32 or /128 subnet. */
+export interface AddressRule {
+  readonly address: string;
+  readonly prefix: number;
+  readonly family: 'ipv4' | 'ipv6';
+}
+
 export interface ResolvedPlatformConfig {
   readonly buttons: readonly ButtonConfig[];
   readonly sensors: readonly SensorConfig[];
   readonly allowSelfSigned: boolean;
+  /** Console certificate SHA-256 fingerprints, normalized to Node's `fingerprint256` format. */
+  readonly trustedFingerprints: readonly string[];
   readonly timeoutMs: number;
   readonly resetDelayMs: number;
   /** Port the incoming-webhook listener binds to (only started when sensors exist). */
@@ -74,6 +85,8 @@ export interface ResolvedPlatformConfig {
   readonly bindHost: string;
   /** Optional shared secret required on incoming requests, on top of the path token. */
   readonly webhookSecret: string | undefined;
+  /** Sources allowed to call the listener; empty allows any. */
+  readonly allowedAddresses: readonly AddressRule[];
 }
 
 type ValidationLog = Pick<Logging, 'warn' | 'error'>;
@@ -91,6 +104,7 @@ interface NumberRange {
 export function validateConfig(raw: PlatformConfig, log: ValidationLog): ResolvedPlatformConfig {
   const globalApiKey = asTrimmedString(raw.apiKey);
   const allowSelfSigned = asBoolean(raw.allowSelfSigned, CONFIG_DEFAULTS.allowSelfSigned, 'allowSelfSigned', log);
+  const trustedFingerprints = parseList(raw.trustedFingerprints, 'trustedFingerprints', asFingerprint, log);
   const timeoutSeconds = asClampedNumber(raw.timeoutSeconds, CONFIG_DEFAULTS.timeoutSeconds, TIMEOUT_SECONDS_RANGE, 'timeoutSeconds', log);
   const resetDelayMs = asClampedNumber(raw.resetDelayMs, CONFIG_DEFAULTS.resetDelayMs, RESET_DELAY_MS_RANGE, 'resetDelayMs', log);
 
@@ -122,17 +136,69 @@ export function validateConfig(raw: PlatformConfig, log: ValidationLog): Resolve
   const port = Math.trunc(asClampedNumber(raw.port, CONFIG_DEFAULTS.port, PORT_RANGE, 'port', log));
   const bindHost = asTrimmedString(raw.bindHost) ?? CONFIG_DEFAULTS.bindHost;
   const webhookSecret = asTrimmedString(raw.webhookSecret);
+  const allowedAddresses = parseList(raw.allowedAddresses, 'allowedAddresses', asAddressRule, log);
 
   return {
     buttons,
     sensors,
     allowSelfSigned,
+    trustedFingerprints: [...new Set(trustedFingerprints)],
     timeoutMs: timeoutSeconds * 1000,
     resetDelayMs,
     port,
     bindHost,
     webhookSecret,
+    allowedAddresses,
   };
+}
+
+function parseList<T>(
+  rawValue: unknown,
+  field: string,
+  parse: (entry: string) => T | undefined,
+  log: ValidationLog,
+): T[] {
+  if (rawValue === undefined) {
+    return [];
+  }
+  if (!Array.isArray(rawValue)) {
+    log.error(`Config "${field}" must be a list — ignoring it.`);
+    return [];
+  }
+  const parsed: T[] = [];
+  for (const entry of rawValue) {
+    const text = asTrimmedString(entry);
+    if (text === undefined) {
+      continue;
+    }
+    const value = parse(text);
+    if (value === undefined) {
+      log.warn(`Config "${field}": ignoring invalid entry "${text}".`);
+    } else {
+      parsed.push(value);
+    }
+  }
+  return parsed;
+}
+
+/** Accepts colon-, space-, or un-separated hex, as shown by browsers and openssl. */
+function asFingerprint(value: string): string | undefined {
+  const hex = value.replace(/^sha-?256\s*(?:fingerprint)?\s*[=:]?/i, '').replace(/[\s:]/g, '').toUpperCase();
+  if (!/^[0-9A-F]{64}$/.test(hex)) {
+    return undefined;
+  }
+  return hex.match(/../g)!.join(':');
+}
+
+function asAddressRule(value: string): AddressRule | undefined {
+  const [address = '', prefixText, ...rest] = value.split('/');
+  const version = isIP(address);
+  if (version === 0 || rest.length > 0 || (prefixText !== undefined && !/^\d{1,3}$/.test(prefixText))) {
+    return undefined;
+  }
+  const maxPrefix = version === 4 ? 32 : 128;
+  const prefix = prefixText === undefined ? maxPrefix : Number(prefixText);
+  return prefix > maxPrefix ? undefined : { address, prefix, family: version === 4 ? 'ipv4' : 'ipv6' };
 }
 
 function validateSensors(rawValue: unknown, log: ValidationLog): SensorConfig[] {

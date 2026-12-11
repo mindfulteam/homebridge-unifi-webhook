@@ -74,6 +74,23 @@ describe('UniFiWebhookPlatform', () => {
     expect(cached.getService('Switch')).toBeDefined(); // handler attached to the restored accessory
   });
 
+  it('keeps the pinned console certificate when rewriting a stale button context', () => {
+    const pin = { origin: 'https://192.168.1.1', fingerprint256: 'AA:BB' };
+    const cached = new FakePlatformAccessory('Front Gate', uuidFor(URL_A));
+    cached.context = { key: URL_A, schemaVersion: 0, certificatePin: pin };
+
+    const platform = new UniFiWebhookPlatform(
+      createMockLog(),
+      asPlatformConfig({ buttons: [{ name: 'Front Gate', url: URL_A }] }),
+      api.asApi(),
+    );
+    platform.configureAccessory(cached as unknown as PlatformAccessory);
+    api.emit('didFinishLaunching');
+
+    expect(cached.context).toEqual({ key: URL_A, schemaVersion: 1, certificatePin: pin });
+    expect(api.updatePlatformAccessories).toHaveBeenCalledWith([cached]);
+  });
+
   it('renames a cached accessory in place when only the name changed', () => {
     const cached = new FakePlatformAccessory('Old Name', uuidFor(URL_A));
     cached.context = { key: URL_A, schemaVersion: 1 };
@@ -157,9 +174,18 @@ describe('UniFiWebhookPlatform', () => {
     const options = vi.mocked(server.start).mock.calls[0]![0];
     expect(options.port).toBe(12345);
     expect(options.host).toBe('0.0.0.0');
+    expect(options.allowedAddresses).toEqual([]);
     const accessory = api.registerPlatformAccessories.mock.calls[0]![2][0] as FakePlatformAccessory;
     const token = (accessory.context as { token: string }).token;
     expect(options.routes.get(token)).toBeDefined();
+  });
+
+  it('passes the allowed source addresses to the listener', () => {
+    const server = fakeServer();
+    launch({ allowedAddresses: ['192.168.1.1'], sensors: [{ name: 'Doorbell', id: 'doorbell' }] }, server);
+
+    const options = vi.mocked(server.start).mock.calls[0]![0];
+    expect(options.allowedAddresses).toEqual([{ address: '192.168.1.1', prefix: 32, family: 'ipv4' }]);
   });
 
   it('does not start the listener when only buttons are configured', () => {

@@ -21,6 +21,8 @@ describe('validateConfig', () => {
     expect(config.timeoutMs).toBe(10_000);
     expect(config.resetDelayMs).toBe(1000);
     expect(config.allowSelfSigned).toBe(true);
+    expect(config.trustedFingerprints).toEqual([]);
+    expect(config.allowedAddresses).toEqual([]);
     expect(log.warn).not.toHaveBeenCalled();
     expect(log.error).not.toHaveBeenCalled();
   });
@@ -319,5 +321,76 @@ describe('validateConfig — server settings', () => {
     const config = validateConfig(asPlatformConfig({ port: 'nope' }), createLog());
 
     expect(config.port).toBe(51828);
+  });
+});
+
+describe('validateConfig — trustedFingerprints', () => {
+  const CANONICAL = Array.from({ length: 32 }, (_, i) => (i * 7 + 16).toString(16).toUpperCase().padStart(2, '0')).join(':');
+  const BARE = CANONICAL.replace(/:/g, '');
+
+  it('normalizes colon, space, bare, lowercase, and openssl-prefixed forms to one fingerprint', () => {
+    const log = createLog();
+    const config = validateConfig(asPlatformConfig({
+      trustedFingerprints: [
+        CANONICAL,
+        CANONICAL.replace(/:/g, ' '),
+        BARE.toLowerCase(),
+        `sha256 Fingerprint=${CANONICAL}`,
+      ],
+    }), log);
+
+    expect(config.trustedFingerprints).toEqual([CANONICAL]);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('skips invalid entries with a warning and keeps the valid ones', () => {
+    const log = createLog();
+    const config = validateConfig(asPlatformConfig({ trustedFingerprints: ['not-a-fingerprint', BARE.slice(2), CANONICAL, '  ', 42] }), log);
+
+    expect(config.trustedFingerprints).toEqual([CANONICAL]);
+    expect(log.warn).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a value that is not a list', () => {
+    const log = createLog();
+    const config = validateConfig(asPlatformConfig({ trustedFingerprints: CANONICAL }), log);
+
+    expect(config.trustedFingerprints).toEqual([]);
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('"trustedFingerprints" must be a list'));
+  });
+});
+
+describe('validateConfig — allowedAddresses', () => {
+  it('parses single addresses and CIDR ranges for both families', () => {
+    const log = createLog();
+    const config = validateConfig(asPlatformConfig({
+      allowedAddresses: ['192.168.1.1', ' 10.0.0.0/8 ', 'fd00::1', 'fd00::/64'],
+    }), log);
+
+    expect(config.allowedAddresses).toEqual([
+      { address: '192.168.1.1', prefix: 32, family: 'ipv4' },
+      { address: '10.0.0.0', prefix: 8, family: 'ipv4' },
+      { address: 'fd00::1', prefix: 128, family: 'ipv6' },
+      { address: 'fd00::', prefix: 64, family: 'ipv6' },
+    ]);
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('skips hostnames, bad prefixes, and malformed ranges with a warning', () => {
+    const log = createLog();
+    const config = validateConfig(asPlatformConfig({
+      allowedAddresses: ['unifi.local', '10.0.0.0/33', '10.0.0.0/-1', '10.0.0.0/8/1', '10.0.0.0/', 'fd00::/129', '192.168.1.1'],
+    }), log);
+
+    expect(config.allowedAddresses).toEqual([{ address: '192.168.1.1', prefix: 32, family: 'ipv4' }]);
+    expect(log.warn).toHaveBeenCalledTimes(6);
+  });
+
+  it('ignores a value that is not a list', () => {
+    const log = createLog();
+    const config = validateConfig(asPlatformConfig({ allowedAddresses: '192.168.1.1' }), log);
+
+    expect(config.allowedAddresses).toEqual([]);
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('"allowedAddresses" must be a list'));
   });
 });

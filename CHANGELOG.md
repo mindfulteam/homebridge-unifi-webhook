@@ -5,6 +5,30 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-11
+
+### Security
+
+- **Buttons now pin the console's certificate instead of trusting any
+  certificate.** With `allowSelfSigned` on (the default), the plugin used to
+  accept any TLS certificate, so a device on your network impersonating the
+  console could receive your UniFi API key. Now the console's certificate is
+  trusted on a button's first successful press, its SHA-256 fingerprint is
+  logged, and any other certificate is refused before the API key or webhook id
+  is sent. Publicly trusted certificates work as before and are not pinned.
+  Nothing to do on upgrade — existing buttons pin on their next press.
+- **Incoming webhooks can be restricted to your console.** Set
+  `allowedAddresses` to your console's IP (or a CIDR range) and requests from
+  any other device are refused with `403`, so a leaked sensor URL can't be
+  replayed from elsewhere on your network.
+
+### Added
+
+- `trustedFingerprints`: pin the console certificate before the first press, or
+  accept a renewed certificate after the plugin refuses a changed one.
+- `allowedAddresses`: IPs or CIDR ranges allowed to call the incoming-webhook
+  listener. Empty (the default) accepts any source, as before.
+
 ## [1.1.2] - 2026-12-11
 
 ### Changed
@@ -89,6 +113,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Full configuration UI (`config.schema.json`) for the Homebridge UI.
 - Secret hygiene: API keys never logged, webhook ids masked in logged URLs.
 
+[1.2.0]: https://github.com/mindfulteam/homebridge-unifi-webhook/compare/v1.1.2...v1.2.0
 [1.1.2]: https://github.com/mindfulteam/homebridge-unifi-webhook/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/mindfulteam/homebridge-unifi-webhook/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/mindfulteam/homebridge-unifi-webhook/compare/v1.0.1...v1.1.0

@@ -21,7 +21,7 @@ Everything is configurable from the Homebridge UI, with zero runtime dependencie
 - **Double-press safety** — optionally arm a button so it takes two presses within a few seconds to fire, guarding a destructive trigger (a siren, a gate) against an accidental tap. Off by default, per button.
 - **Authenticated incoming webhooks** — each sensor's URL carries an unguessable secret token, with an optional shared-secret header on top.
 - **Zero runtime dependencies** — installs in seconds, nothing to audit but this plugin.
-- **Self-signed friendly** — works with the self-signed certificate every UniFi console serves on the LAN.
+- **Self-signed friendly, without trusting blindly** — works with the self-signed certificate every UniFi console serves on the LAN, and pins it on first use so the API key is never sent to an impostor.
 - **Secrets stay out of the logs** — API keys never logged, tokens masked; the one exception is each sensor's ready-to-paste URL, printed once at startup.
 
 ## Requirements
@@ -101,11 +101,13 @@ Use the plugin settings screen in the Homebridge UI (recommended), or add the pl
 | `apiKey` | string | — | Sent as the `X-API-KEY` header with every request. Required for Integration API URLs. |
 | `buttons` | array | `[]` | Outgoing button switches — see [Button options](#button-options). |
 | `sensors` | array | `[]` | Incoming-webhook sensors — see [Sensors](#sensors-trigger-homekit-from-unifi). |
-| `allowSelfSigned` | boolean | `true` | Accept the console's self-signed TLS certificate (buttons). Disable only if your console has a trusted certificate. |
+| `allowSelfSigned` | boolean | `true` | Accept the console's self-signed TLS certificate (buttons), pinned on first use — see [Console certificate](#console-certificate). Disable only if your console has a publicly trusted certificate. |
+| `trustedFingerprints` | string[] | `[]` | Advanced. SHA-256 fingerprints of your console's certificate. When set, only these are accepted — pin before the first press, or accept a renewed certificate. |
 | `timeoutSeconds` | integer | `10` | How long to wait for the console to answer, in seconds (buttons; 1–60). |
 | `resetDelayMs` | integer | `1000` | How long a button switch stays on after a successful trigger (100–60000). |
 | `port` | integer | `51828` | Port the incoming-webhook listener binds to. Only started when sensors exist. |
 | `bindHost` | string | `0.0.0.0` | Interface the listener binds to. All interfaces by default, so the console can reach it. |
+| `allowedAddresses` | string[] | `[]` | Only accept incoming webhooks from these IPs or CIDR ranges (e.g. your console's IP). Empty accepts any source. |
 | `webhookSecret` | string | — | Optional shared secret required on incoming webhooks, on top of each sensor's token. |
 
 ### Button options
@@ -145,9 +147,27 @@ Two consequences worth knowing:
 
 Two buttons may share one URL if each has a distinct `id`.
 
+### Console certificate
+
+UniFi consoles serve a self-signed certificate on the LAN, so it can't be verified the usual way. With `allowSelfSigned` on (the default), the plugin trusts the certificate the console presents on a button's **first successful press**, logs its SHA-256 fingerprint, and from then on refuses any other certificate — before the request, its API key, or the webhook id is sent:
+
+```text
+"Sound Alarm": trusting the certificate of https://192.168.1.1 (SHA-256 3F:A2:…:9C) — a different certificate will be refused.
+```
+
+A publicly trusted certificate that matches the URL's host is accepted as usual and never pinned.
+
+If the console is reset, replaced, or renews its certificate, presses fail with *"the console presented a certificate that is not trusted (SHA-256 …)"*. Check that fingerprint against the console's own certificate — in your browser's certificate details for `https://<console-ip>`, or with:
+
+```sh
+openssl s_client -connect <console-ip>:443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+```
+
+If they match, add it under **Trusted Certificate Fingerprints** (`trustedFingerprints`) — any format works (colons, spaces, or the openssl line as-is). Setting it up front also pins the certificate before the very first press. If they don't match, something on your network is impersonating the console.
+
 ### Failure handling
 
-Every failure is logged with a hint: `401/403` → check the API key, `404` → the alarm/webhook was probably deleted, timeouts and connection errors → check the console address, certificate rejections → enable `allowSelfSigned`. A misconfigured button (invalid URL) that has an `id` keeps its accessory alive and fails loudly on presses until you fix the URL, instead of silently vanishing from HomeKit.
+Every failure is logged with a hint: `401/403` → check the API key, `404` → the alarm/webhook was probably deleted, timeouts and connection errors → check the console address, certificate rejections → enable `allowSelfSigned`, a changed certificate → see [Console certificate](#console-certificate). A misconfigured button (invalid URL) that has an `id` keeps its accessory alive and fails loudly on presses until you fix the URL, instead of silently vanishing from HomeKit.
 
 ## Sensors: trigger HomeKit from UniFi
 
@@ -167,7 +187,7 @@ Point a UniFi Alarm Manager **webhook action** at this plugin and it flips a Hom
 
 When the alarm fires, the sensor flips to *detected* and your HomeKit automations run.
 
-> **Reachability.** The listener binds to all interfaces on port `51828` by default. Your UniFi console must be able to reach `http://<homebridge-host>:<port>` on your LAN — open that port on the Homebridge host's firewall if needed, and make sure it doesn't clash with another service. Keep it on a trusted network; don't expose it to the internet.
+> **Reachability.** The listener binds to all interfaces on port `51828` by default. Your UniFi console must be able to reach `http://<homebridge-host>:<port>` on your LAN — open that port on the Homebridge host's firewall if needed, and make sure it doesn't clash with another service. Keep it on a trusted network; don't expose it to the internet. To lock it down, set `allowedAddresses` to your console's IP so no other device can trigger a sensor.
 
 ### Configuration
 
@@ -181,7 +201,8 @@ When the alarm fires, the sensor flips to *detected* and your HomeKit automation
       "sensors": [
         { "name": "Doorbell Pressed", "id": "doorbell", "sensorType": "contact" },
         { "name": "Driveway Motion", "id": "driveway", "sensorType": "motion" }
-      ]
+      ],
+      "allowedAddresses": ["192.168.1.1"]
     }
   ]
 }
@@ -202,6 +223,8 @@ When the alarm fires, the sensor flips to *detected* and your HomeKit automation
 Every incoming request must present the sensor's **secret token** as the last path segment of the URL (`…/webhook/<token>`). Tokens are auto-generated with ~192 bits of entropy and persisted, so the URL stays stable across restarts. An unknown or missing token gets a flat `404`.
 
 For a second factor, set a platform-level **`webhookSecret`** and add it to the UniFi webhook action's **custom headers** as either `Authorization: Bearer <secret>` or `X-Webhook-Token: <secret>`. The plugin compares it in constant time and rejects a bad or missing secret with `401`.
+
+To restrict *who* may call the listener, set **`allowedAddresses`** to your console's IP (or a CIDR range such as `192.168.1.0/24`). Requests from any other source get `403` before the token is even considered — so a leaked URL can't be replayed from another device on your network.
 
 ### Renaming & identity
 
@@ -226,21 +249,23 @@ Buttons are plain HomeKit switches and sensors are real HomeKit sensors, so ever
 | `HTTP 401` in the log | Missing or wrong API key. Create one under **Settings → Control Plane → Integrations**. |
 | `HTTP 404` in the log | The webhook id no longer exists — re-copy the URL from Alarm Manager. |
 | Certificate errors with `allowSelfSigned: false` | Your console serves a self-signed certificate — re-enable `allowSelfSigned`. |
+| `…presented a certificate that is not trusted…` | The console's certificate changed since it was pinned. If you reset, replaced, or re-certified the console, verify the fingerprint and add it to `trustedFingerprints` — see [Console certificate](#console-certificate). If you didn't, treat it as a possible interception. |
 | Timeouts | Wrong console IP, VLAN/firewall in the way, or the console is down. |
 | A button disappeared from HomeKit | Its config entry was removed or its `url`/`id` (= identity) changed. See [identity](#renaming-buttons--accessory-identity). |
 | Renamed in the Home app, name came back | Names set in the plugin config win on restart. Rename in the plugin settings instead. |
 | Sensor never triggers | The console can't reach the listener — check the `port` is open on the Homebridge host and reachable from UniFi, and that the pasted URL matches the one in the settings **Webhooks** tab (or the startup log). |
 | `Rejected webhook (404)` in the log | Wrong or rotated token in the URL — re-copy the sensor URL from the settings **Webhooks** tab (or the startup log). |
 | `Rejected webhook (401)` in the log | A `webhookSecret` is set but the UniFi custom header is missing or wrong. |
+| `Rejected webhook (403)` in the log | `allowedAddresses` is set and the request came from another IP — add your console's address (the log shows the source IP). |
 | `port … already in use` in the log | Another service owns that port — change `port` in the plugin settings. |
 
 ## Security notes
 
 - The API key lives in Homebridge's `config.json` like all plugin credentials — protect that file accordingly.
 - The plugin never logs API keys, and masks webhook ids in logged URLs.
-- `allowSelfSigned` (default on) skips TLS certificate verification for outgoing button requests. That is the pragmatic reality of talking to a UniFi console by IP on your LAN; disable it if you've set up a trusted certificate.
+- `allowSelfSigned` (default on) accepts the console's self-signed certificate **pinned on first use**: after the first successful press, any other certificate is refused before the API key is sent, so a device impersonating the console can't capture it. The very first press trusts whatever answers — pre-pin with `trustedFingerprints` if you want to close that window, or disable `allowSelfSigned` if your console has a publicly trusted certificate.
 - **Incoming webhooks are authenticated** by an unguessable per-sensor token (~192-bit) in the URL, optionally plus a shared-secret header compared in constant time. Unknown tokens get a flat `404`, bad secrets a `401`.
-- The listener is a **plain-HTTP LAN service** — keep it on a trusted network and never port-forward it to the internet. The token is the credential; treat each sensor URL like a password.
+- The listener is a **plain-HTTP LAN service**, because that's what the UniFi webhook action calls — anything that can observe traffic between the console and Homebridge can read the sensor URL (and `webhookSecret`). Keep it on a trusted network and never port-forward it to the internet. Harden it with `allowedAddresses` (only your console may call it), a specific `bindHost`, and a host firewall rule. The token is the credential; treat each sensor URL like a password.
 - Each sensor's full URL is printed **once at startup** (and shown in the settings **Webhooks** tab) so you can copy it into UniFi; every per-request log line masks it. This is the single, intentional exception to "secrets never hit the logs".
 - No analytics, no tracking, no network calls other than the webhooks you configure.
 

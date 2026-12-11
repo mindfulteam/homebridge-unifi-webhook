@@ -1,10 +1,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import { createServer as defaultCreateServer } from 'node:http';
 import type { IncomingMessage, RequestListener, Server, ServerResponse } from 'node:http';
+import { BlockList, isIPv6 } from 'node:net';
 import type { AddressInfo } from 'node:net';
 
 import type { Logging } from 'homebridge';
 
+import type { AddressRule } from './config.js';
 import { redactPath } from './redact.js';
 
 /** What the server needs from a sensor: a display name and a way to fire it. */
@@ -20,6 +22,8 @@ export interface WebhookServerOptions {
   readonly routes: ReadonlyMap<string, WebhookTarget>;
   /** Optional shared secret required on every request, on top of the path token. */
   readonly secret: string | undefined;
+  /** Sources allowed to call the listener; empty allows any. */
+  readonly allowedAddresses: readonly AddressRule[];
 }
 
 type ServerLog = Pick<Logging, 'info' | 'warn' | 'error' | 'debug'>;
@@ -63,9 +67,10 @@ export class WebhookServer {
       return;
     }
 
+    const allowList = buildAllowList(options.allowedAddresses);
     const server = this.createServer((req, res) => {
       try {
-        this.handleRequest(req, res, options);
+        this.handleRequest(req, res, options, allowList);
       } catch (error) {
         // A handler bug must never take down the http server or leak a stack to a caller.
         this.log.error(`Webhook handler error: ${describeError(error)}`);
@@ -83,9 +88,11 @@ export class WebhookServer {
     server.listen(options.port, options.host, () => {
       const count = options.routes.size;
       const where = options.host === '0.0.0.0' ? 'all interfaces' : options.host;
+      const sources = options.allowedAddresses.length;
       this.log.info(
         `Webhook listener ready on port ${options.port} (${where}), path ${PATH_PREFIX}<token> — ` +
-        `${count} sensor${count === 1 ? '' : 's'}.`,
+        `${count} sensor${count === 1 ? '' : 's'}` +
+        `${sources === 0 ? '' : `, accepting ${sources} allowed source address${sources === 1 ? '' : 'es'} only`}.`,
       );
     });
 
@@ -106,8 +113,14 @@ export class WebhookServer {
     return addr && typeof addr === 'object' ? addr : undefined;
   }
 
-  private handleRequest(req: IncomingMessage, res: ServerResponse, options: WebhookServerOptions): void {
-    const source = req.socket.remoteAddress ?? 'unknown';
+  private handleRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+    options: WebhookServerOptions,
+    allowList: BlockList | undefined,
+  ): void {
+    const remoteAddress = req.socket.remoteAddress;
+    const source = remoteAddress ?? 'unknown';
 
     const method = req.method ?? '';
     if (method !== 'GET' && method !== 'POST') {
@@ -117,6 +130,16 @@ export class WebhookServer {
 
     const token = extractToken(req.url);
     const target = token !== undefined ? options.routes.get(token) : undefined;
+
+    if (allowList !== undefined && !isAllowed(allowList, remoteAddress)) {
+      // Same 403 whether or not the token is valid, so the allowlist is not a token oracle.
+      const reason = target === undefined
+        ? `source not in allowedAddresses, path ${redactPath(req.url, PATH_PREFIX)}`
+        : `source not in allowedAddresses for "${target.name}" — add this address to allowedAddresses if it is your console`;
+      this.reject(req, res, 403, 'Forbidden', reason, source, target !== undefined);
+      return;
+    }
+
     if (target === undefined) {
       // Unknown or malformed token → 404, indistinguishable from any random path.
       this.reject(req, res, 404, 'Not Found', `no sensor for ${redactPath(req.url, PATH_PREFIX)}`, source);
@@ -151,11 +174,12 @@ export class WebhookServer {
     message: string,
     reason: string,
     source: string,
+    loud = status === 401,
   ): void {
     req.resume(); // drain any body so the socket is freed promptly
     this.respond(res, status, message);
     const line = `Rejected webhook (${status}) from ${source}: ${reason}`;
-    if (status === 401) {
+    if (loud) {
       this.log.warn(line);
     } else {
       this.log.debug(line);
@@ -197,6 +221,21 @@ export class WebhookServer {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.end(`${message}\n`);
   }
+}
+
+function buildAllowList(rules: readonly AddressRule[]): BlockList | undefined {
+  if (rules.length === 0) {
+    return undefined;
+  }
+  const list = new BlockList();
+  for (const rule of rules) {
+    list.addSubnet(rule.address, rule.prefix, rule.family);
+  }
+  return list;
+}
+
+function isAllowed(allowList: BlockList, address: string | undefined): boolean {
+  return address !== undefined && allowList.check(address, isIPv6(address) ? 'ipv6' : 'ipv4');
 }
 
 function extractToken(rawUrl: string | undefined): string | undefined {

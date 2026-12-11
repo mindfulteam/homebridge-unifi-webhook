@@ -6,9 +6,16 @@ import type { WebhookResult } from './webhookClient.js';
 import { redactUrl } from './redact.js';
 import { FIRMWARE_REVISION } from './settings.js';
 
+/** The console certificate trusted on first use, scoped to the URL origin it was seen on. */
+export interface CertificatePin {
+  origin: string;
+  fingerprint256: string;
+}
+
 export interface ButtonAccessoryContext {
   key: string;
   schemaVersion: number;
+  certificatePin?: CertificatePin;
 }
 
 /**
@@ -35,7 +42,7 @@ export class ButtonAccessory {
 
   constructor(
     private readonly platform: UniFiWebhookPlatform,
-    accessory: PlatformAccessory<ButtonAccessoryContext>,
+    private readonly accessory: PlatformAccessory<ButtonAccessoryContext>,
     private readonly button: ButtonConfig,
   ) {
     const { Service, Characteristic } = platform;
@@ -134,11 +141,15 @@ export class ButtonAccessory {
         apiKey: this.button.apiKey,
         timeoutMs: config.timeoutMs,
         allowSelfSigned: config.allowSelfSigned,
+        trustedFingerprints: config.trustedFingerprints.length > 0 ? config.trustedFingerprints : this.pinnedFingerprints(url),
         signal: this.platform.shutdownSignal,
       });
 
       if (result.ok) {
         log.info(`"${this.button.name}" webhook fired (HTTP ${result.status}, ${result.durationMs} ms)`);
+        if (result.certificateFingerprint !== undefined) {
+          this.pinCertificate(url, result.certificateFingerprint);
+        }
         this.scheduleReset(config.resetDelayMs);
       } else if (result.reason === 'aborted') {
         log.debug(`"${this.button.name}" webhook aborted (shutting down)`);
@@ -158,6 +169,24 @@ export class ButtonAccessory {
     } finally {
       this.inFlight = false;
     }
+  }
+
+  private pinnedFingerprints(url: URL): string[] {
+    const pin = this.accessory.context.certificatePin;
+    return pin !== undefined && pin.origin === url.origin ? [pin.fingerprint256] : [];
+  }
+
+  private pinCertificate(url: URL, fingerprint256: string): void {
+    const previous = this.accessory.context.certificatePin;
+    if (previous?.origin === url.origin && previous.fingerprint256 === fingerprint256) {
+      return;
+    }
+    this.accessory.context.certificatePin = { origin: url.origin, fingerprint256 };
+    this.platform.updateAccessory(this.accessory);
+    this.platform.log.info(
+      `"${this.button.name}": trusting the certificate of ${url.origin} (SHA-256 ${fingerprint256}) — ` +
+      'a different certificate will be refused.',
+    );
   }
 
   private scheduleReset(delayMs: number): void {
@@ -213,6 +242,10 @@ function hintFor(result: Extract<WebhookResult, { ok: false }>): string {
   }
   if (result.reason === 'timeout') {
     return 'the console did not respond — check the host/IP and that the console is reachable';
+  }
+  if (result.reason === 'certificate') {
+    return 'if the console was reset, replaced, or its certificate renewed, verify that fingerprint and add it under ' +
+      '"Trusted Certificate Fingerprints"; otherwise something on your network may be intercepting the connection';
   }
   if (result.reason === 'network' && /CERT|certificate|SSL|TLS/i.test(result.message)) {
     return 'the console certificate was rejected — enable "Allow self-signed certificates"';
