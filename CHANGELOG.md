@@ -29,9 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `allowedAddresses`: IPs or CIDR ranges allowed to call the incoming-webhook
   listener. Unset (the default) accepts any source, as before.
 
-Both lists fail closed: if one is set but none of its entries is valid, the
+Both lists fail closed: if one has entries but none of them is valid, the
 plugin logs an error and refuses rather than silently dropping the
-restriction.
+restriction. An empty list counts as unset.
 
 ## [1.1.2] - 2026-12-11
 
