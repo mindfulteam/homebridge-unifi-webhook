@@ -1,0 +1,47 @@
+test/buttonAccessory.test.ts
+  s_6fe8f31a49f3ea::t_cfc401e27209af 57,121,263-269
+  s_6fe8f31a49f3ea::t_053043f3e3a8d5 270-273
+CHANGELOG.md
+  s_6fe8f31a49f3ea::t_cb1155efd5a8e6 30-34
+test/config.test.ts
+  s_6fe8f31a49f3ea::t_e86d7dbab9881e 351-352
+  s_6fe8f31a49f3ea::t_cfc401e27209af 24-25,353-358,361,363,366-371,401-407,409,412-421
+README.md
+  s_6fe8f31a49f3ea::t_cfc401e27209af 269
+  s_6fe8f31a49f3ea::t_cb1155efd5a8e6 24,105,110
+src/webhookServer.ts
+  s_6fe8f31a49f3ea::t_37b24f1889a9fd 25-26,93,224-225,235-242
+  s_6fe8f31a49f3ea::t_739d3e34423c0f 243-244
+src/webhookClient.ts
+  s_6fe8f31a49f3ea::t_37b24f1889a9fd 21,25,194
+src/buttonAccessory.ts
+  s_6fe8f31a49f3ea::t_37b24f1889a9fd 144,174,176
+src/config.ts
+  s_6fe8f31a49f3ea::t_37b24f1889a9fd 78-82,91-92,110,116,148,154,160,170-174,178,180-184,187-188,190,195-196
+  s_6fe8f31a49f3ea::t_e86d7dbab9881e 111-115,149-153
+  s_6fe8f31a49f3ea::t_fda231306f77a9 197
+config.schema.json
+  s_6fe8f31a49f3ea::t_cb1155efd5a8e6 88,93
+test/platform.test.ts
+  s_6fe8f31a49f3ea::t_cfc401e27209af 177
+test/webhookClient.test.ts
+  s_6fe8f31a49f3ea::t_cfc401e27209af 4,11-12,28,325-333,380,382-397
+test/webhookServer.test.ts
+  s_6fe8f31a49f3ea::t_cfc401e27209af 35,251,289,292-294,296-297,300-311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "66f9731ca6429b5ab0ad7632674b030ffba35f9f",
+  "prompts": {},
+  "sessions": {
+    "s_6fe8f31a49f3ea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "822162d4-b125-43cb-97ea-8f39c1cf532d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Stefan H. <stefan.hiienurm@gmail.com>"
+    }
+  }
+}
